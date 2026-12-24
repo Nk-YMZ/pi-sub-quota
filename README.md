@@ -66,8 +66,8 @@ zai-coding-cn  coding plan · Max · active
 deepseek  pay as you go · ¥19.67 + ¥1.00 granted · $2.50
 
 kimi-coding  coding plan · Allegretto · booster ¥100.00/¥200.00
-  5h  ▓▓▓▓▓▓▓░░░   30% left   reset 17:10 (6h40m)
-  7d  ▓░░░░░░░░░   89% left   reset Mon 00:00 (3d13h)
+  5h   ▓▓▓▓▓▓▓░░░   30% left   reset 17:10 (6h40m)
+  30d  ▓░░░░░░░░░   89% left   reset Mon 00:00 (3d13h)
 
 /quota refresh · /quota mode line|inline|off · /quota help
 ```
@@ -79,7 +79,7 @@ The footer shows how much you have used; the panel shows what is left, as a mete
 | Provider | What you see |
 | --- | --- |
 | ZAI / GLM coding plans — `zai-coding-cn`, `zai-coding`, GLM and bigmodel aliases | 5h / 7d usage windows with resets, your plan tier (Lite / Pro / Max) |
-| Kimi — `kimi-coding` | 5h / 7d usage windows (+ 30d monthly pool on plans that report one), membership tier (Andante / Moderato / Allegretto) from the account endpoint, and the booster wallet balance (`booster ¥5.00/¥20.00`) once topped up |
+| Kimi — `kimi-coding` | the rolling 5h usage window (+ the 30d monthly pool on plans that report one; Kimi no longer has a weekly limit), membership tier (Andante / Moderato / Allegretto) from the account endpoint, and the booster wallet balance (`booster ¥5.00/¥20.00`) once topped up |
 | DeepSeek — `deepseek` | prepaid balance per currency, topped-up + granted split |
 | Moonshot / Kimi Open Platform — `moonshotai`, `moonshotai-cn` | prepaid balance (`available` + voucher granted), CNY on the China platform and USD on the global one — a separate wallet from the Kimi coding plan |
 | MiniMax — `minimax`, `minimax-cn` | 5h / 7d usage windows of the token plan's coding lane, subscription title (e.g. Token Plan Plus) |

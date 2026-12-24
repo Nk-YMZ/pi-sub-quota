@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Removed
+
+- Kimi's weekly (7d) window: Kimi removed the weekly quota limit from its
+  coding plans, so the weekly pool and the legacy weekly request count read
+  zero and only produced a permanent `7d 0%`. The rolling 5h window and the
+  30d monthly pool (on plans that report one) remain; the membership tier
+  now comes from the account endpoint alone.
+
 ## [0.2.5] - 2026-12-05
 
 ### Added

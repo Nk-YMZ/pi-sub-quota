@@ -167,8 +167,9 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 
 }
 
 /**
- * A local Kimi endpoint: /coding/v1/usages serves a weekly pool (limit 2048,
- * used 1024 → 50%), /coding/v1/me the membership tier. Responses can be
+ * A local Kimi endpoint: /coding/v1/usages serves the rolling 5-hour rate
+ * window (limit 200, used 100 → 50% — Kimi has no weekly limit any more),
+ * /coding/v1/me the membership tier. Responses can be
  * delayed so callers can prove something did NOT wait for the network.
  * Counted requests let tests assert the machine-wide rate limit. The first
  * `failUsagesRequests` /usages requests answer 500, to exercise retries and
@@ -191,8 +192,7 @@ async function startKimiServer(
 			const body = req.url?.endsWith("/me")
 				? { user_level_name: "moderato" }
 				: {
-						usage: { limit: "2048", used: "1024", resetTime: new Date(Date.now() + 3 * 24 * 3_600_000).toISOString() },
-						limits: [],
+						limits: [{ window: { duration: 300 }, detail: { limit: "200", used: "100" } }],
 					};
 			res.writeHead(200, { "content-type": "application/json" });
 			res.end(JSON.stringify(body));

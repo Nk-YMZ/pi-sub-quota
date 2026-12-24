@@ -12,9 +12,8 @@ function kimiFetch(me: unknown, usages: unknown, meStatus = 200) {
 	};
 }
 
-/** Response shape documented by CodexBar for `GET <base>/coding/v1/usages`. */
+/** Count-based response shape documented by CodexBar for `GET <base>/coding/v1/usages`. */
 const usagesBody = {
-	usage: { limit: "2048", used: "214", remaining: "1834", resetTime: "2026-01-06T13:33:02.717479433Z" },
 	limits: [
 		{
 			window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
@@ -24,13 +23,13 @@ const usagesBody = {
 };
 
 describe("fetchKimiQuota", () => {
-	it("maps the weekly pool and the 5-hour rate window, tiered and sorted by reset", async () => {
+	it("maps the 5-hour rate window and leaves the tier unset without /me", async () => {
 		const fetchImpl = async () => jsonResponse(usagesBody);
 		const snapshot = await fetchKimiQuota("key", { fetchImpl, now: () => 42 });
 		assert.equal(snapshot.kind, "kimi");
 		assert.equal(snapshot.fetchedAt, 42);
-		assert.equal(snapshot.planLevel, "moderato");
-		// The weekly pool resets sooner here on purpose: duration order still puts 5h first.
+		// The legacy weekly request count that once backed a limit→tier map is gone: /me is the only source.
+		assert.equal(snapshot.planLevel, undefined);
 		assert.deepEqual(snapshot.items, [
 			{
 				type: "window",
@@ -40,36 +39,27 @@ describe("fetchKimiQuota", () => {
 				resetAt: Date.parse("2026-01-09T15:23:13.716839300Z"),
 				durationMs: 5 * 3_600_000,
 			},
-			{
-				type: "window",
-				resource: "tokens",
-				label: "7d",
-				usedPercent: 10,
-				resetAt: Date.parse("2026-01-06T13:33:02.717479433Z"),
-				durationMs: 7 * 24 * 3_600_000,
-			},
 		]);
 	});
 
-	it("derives both endpoint URLs from a custom baseUrl and maps legacy tiers", async () => {
+	it("derives both endpoint URLs from a custom baseUrl", async () => {
 		const seen: string[] = [];
 		const fetchImpl = async (url: string | URL | Request) => {
 			const target = String(url);
 			seen.push(target);
-			return jsonResponse(target.endsWith("/me") ? {} : { usage: { limit: "7168", used: "0" }, limits: [] });
+			const usages = { limits: [{ window: { duration: 300 }, detail: { limit: "100", used: "25" } }] };
+			return jsonResponse(target.endsWith("/me") ? {} : usages);
 		};
 		const snapshot = await fetchKimiQuota("key", { fetchImpl, now: () => 1, baseUrl: "https://api.kimi.ai/coding/v1/" });
 		assert.deepEqual([...seen].sort(), ["https://api.kimi.ai/coding/v1/me", "https://api.kimi.ai/coding/v1/usages"]);
-		assert.equal(snapshot.planLevel, "allegretto");
 		assert.deepEqual(snapshot.items, [
-			{ type: "window", resource: "tokens", label: "7d", usedPercent: 0, resetAt: undefined, durationMs: 7 * 24 * 3_600_000 },
+			{ type: "window", resource: "tokens", label: "5h", usedPercent: 25, resetAt: undefined, durationMs: 5 * 3_600_000 },
 		]);
 	});
 
 	it("labels other window durations and skips unknown time units", async () => {
 		const fetchImpl = async () =>
 			jsonResponse({
-				usage: { limit: "1024", used: "512" },
 				limits: [
 					{ window: { duration: 1, timeUnit: "TIME_UNIT_DAY" }, detail: { limit: "100", used: "100" } },
 					{ window: { duration: 12, timeUnit: "TIME_UNIT_HOUR" }, detail: { limit: "100", used: "50" } },
@@ -77,11 +67,9 @@ describe("fetchKimiQuota", () => {
 				],
 			});
 		const snapshot = await fetchKimiQuota("key", { fetchImpl, now: () => 1 });
-		assert.equal(snapshot.planLevel, "andante");
 		assert.deepEqual(snapshot.items, [
 			{ type: "window", resource: "tokens", label: "12h", usedPercent: 50, resetAt: undefined, durationMs: 12 * 3_600_000 },
 			{ type: "window", resource: "tokens", label: "1d", usedPercent: 100, resetAt: undefined, durationMs: 24 * 3_600_000 },
-			{ type: "window", resource: "tokens", label: "7d", usedPercent: 50, resetAt: undefined, durationMs: 7 * 24 * 3_600_000 },
 		]);
 	});
 
@@ -90,7 +78,7 @@ describe("fetchKimiQuota", () => {
 		const fetchImpl = async (url: string | URL | Request) => {
 			const target = String(url);
 			seen.push(target);
-			return jsonResponse(target.endsWith("/me") ? {} : { usage: { limit: "2048", used: "10" }, limits: {} });
+			return jsonResponse(target.endsWith("/me") ? {} : { limits: {}, usages: { limit_5h: { used_ratio: 0.1 } } });
 		};
 		const snapshot = await fetchKimiQuota("key", {
 			fetchImpl,
@@ -99,18 +87,18 @@ describe("fetchKimiQuota", () => {
 		});
 		assert.deepEqual([...seen].sort(), ["https://api.kimi.com/coding/v1/me", "https://api.kimi.com/coding/v1/usages"]);
 		assert.deepEqual(snapshot.items, [
-			{ type: "window", resource: "tokens", label: "7d", usedPercent: 0, resetAt: undefined, durationMs: 7 * 24 * 3_600_000 },
+			{ type: "window", resource: "tokens", label: "5h", usedPercent: 10, resetAt: undefined, durationMs: 5 * 3_600_000 },
 		]);
 	});
 
 	it("throws a clear error for an invalid baseUrl", async () => {
-		const fetchImpl = async () => jsonResponse({ usage: { limit: "1024", used: "1" } });
+		const fetchImpl = async () => jsonResponse({});
 		await assert.rejects(() => fetchKimiQuota("key", { fetchImpl, now: () => 1, baseUrl: "not a url" }), /invalid baseUrl/);
 	});
 
 	it("treats malformed counts as zero usage and throws when no windows exist", async () => {
 		const bogus = async () =>
-			jsonResponse({ usage: { limit: "0", used: "10" }, limits: [{ window: { duration: 300 }, detail: {} }] });
+			jsonResponse({ limits: [{ window: { duration: 300 }, detail: {} }] });
 		const snapshot = await fetchKimiQuota("key", { fetchImpl: bogus, now: () => 1 });
 		assert.deepEqual(snapshot.items, [
 			{ type: "window", resource: "tokens", label: "5h", usedPercent: 0, resetAt: undefined, durationMs: 5 * 3_600_000 },
@@ -122,7 +110,6 @@ describe("fetchKimiQuota", () => {
 
 	it("reads the tier from /me and derives usage from remaining (new plan format)", async () => {
 		const usages = {
-			usage: { limit: "100", remaining: "40", resetTime: "2026-10-23T11:26:52.819308Z" },
 			limits: [
 				{
 					window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
@@ -144,59 +131,69 @@ describe("fetchKimiQuota", () => {
 				resetAt: Date.parse("2026-10-21T22:26:52.819308Z"),
 				durationMs: 5 * 3_600_000,
 			},
-			{
-				type: "window",
-				resource: "tokens",
-				label: "7d",
-				usedPercent: 60,
-				resetAt: Date.parse("2026-10-23T11:26:52.819308Z"),
-				durationMs: 7 * 24 * 3_600_000,
-			},
 		]);
 	});
 
-	it("prefers the /me tier name over the legacy limit map", async () => {
-		const snapshot = await fetchKimiQuota("key", {
-			fetchImpl: kimiFetch({ user_level_name: "Allegretto" }, { usage: { limit: "2048", used: "10" } }),
-			now: () => 1,
-		});
-		assert.equal(snapshot.planLevel, "Allegretto");
-	});
+	it("leaves the tier unset when /me fails or lacks a name", async () => {
+		// No fallback: the legacy limit→tier map was keyed by the weekly request count, which is gone.
+		const usages = { limits: [{ window: { duration: 300 }, detail: { limit: "100", used: "10" } }] };
+		const failed = await fetchKimiQuota("key", { fetchImpl: kimiFetch({}, usages, 500), now: () => 1 });
+		assert.equal(failed.planLevel, undefined);
+		// The windows survive the failed account call.
+		assert.equal(failed.items.length, 1);
 
-	it("falls back to the legacy limit map when /me fails or lacks a name", async () => {
-		const failed = await fetchKimiQuota("key", {
-			fetchImpl: kimiFetch({}, { usage: { limit: "2048", used: "10" } }, 500),
-			now: () => 1,
-		});
-		assert.equal(failed.planLevel, "moderato");
-
-		const unnamed = await fetchKimiQuota("key", {
-			fetchImpl: kimiFetch({ user_level_name: "" }, { usage: { limit: "1024", used: "10" } }),
-			now: () => 1,
-		});
-		assert.equal(unnamed.planLevel, "andante");
+		const unnamed = await fetchKimiQuota("key", { fetchImpl: kimiFetch({ user_level_name: "" }, usages), now: () => 1 });
+		assert.equal(unnamed.planLevel, undefined);
 	});
 
 	it("adds the monthly ratio pool and skips ratios duplicating count-based windows", async () => {
 		const usages = {
-			usage: { limit: "100", used: "10" },
 			limits: [{ window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" }, detail: { limit: "100", used: "20" } }],
 			usages: {
-				// 5h/7d repeat the count-based windows: the richer counts must win.
+				// The 5h pool repeats the count-based window: the richer counts must win.
 				limit_5h: { used_ratio: 0.99, reset_time: "2026-10-21T22:26:51Z" },
-				limit_7d: { used_ratio: 0.98, reset_time: "2026-10-23T11:26:51Z" },
 				limit_month_total: { used_ratio: 0.25, reset_time: "2026-11-01T00:00:00Z" },
 			},
 		};
 		const snapshot = await fetchKimiQuota("key", { fetchImpl: kimiFetch({}, usages), now: () => 1 });
 		assert.deepEqual(snapshot.items, [
 			{ type: "window", resource: "tokens", label: "5h", usedPercent: 20, resetAt: undefined, durationMs: 5 * 3_600_000 },
-			{ type: "window", resource: "tokens", label: "7d", usedPercent: 10, resetAt: undefined, durationMs: 7 * 24 * 3_600_000 },
 			{
 				type: "window",
 				resource: "tokens",
 				label: "30d",
 				usedPercent: 25,
+				resetAt: Date.parse("2026-11-01T00:00:00Z"),
+				durationMs: 30 * 24 * 3_600_000,
+			},
+		]);
+	});
+
+	it("ignores the retired weekly pool, whatever ratio it reports", async () => {
+		// Kimi removed the weekly limit; the pool still rides along in the response
+		// reading zero, and a stale non-zero value must not surface as a 7d window either.
+		const usages = {
+			usages: {
+				limit_5h: { used_ratio: 0.12, reset_time: "2026-10-21T22:26:51Z" },
+				limit_7d: { used_ratio: 0.98, reset_time: "2026-10-23T11:26:51Z" },
+				limit_month_total: { used_ratio: 0.4, reset_time: "2026-11-01T00:00:00Z" },
+			},
+		};
+		const snapshot = await fetchKimiQuota("key", { fetchImpl: kimiFetch({}, usages), now: () => 1 });
+		assert.deepEqual(snapshot.items, [
+			{
+				type: "window",
+				resource: "tokens",
+				label: "5h",
+				usedPercent: 12,
+				resetAt: Date.parse("2026-10-21T22:26:51Z"),
+				durationMs: 5 * 3_600_000,
+			},
+			{
+				type: "window",
+				resource: "tokens",
+				label: "30d",
+				usedPercent: 40,
 				resetAt: Date.parse("2026-11-01T00:00:00Z"),
 				durationMs: 30 * 24 * 3_600_000,
 			},
@@ -227,7 +224,7 @@ describe("fetchKimiQuota", () => {
 	it("maps a topped-up booster wallet to a remaining/toppedUp balance", async () => {
 		// Amounts are fixed-point (÷1e6 = cents), per Kimi's CLI: ¥200 topped up, ¥100 left.
 		const usages = {
-			usage: { limit: "100", remaining: "40" },
+			limits: [{ window: { duration: 300 }, detail: { limit: "100", used: "60" } }],
 			booster_wallet: {
 				balance: { type: "BOOSTER", amount: "20000000000", amountLeft: "10000000000" },
 				monthlyChargeLimit: { currency: "CNY", priceInCents: "20000" },
@@ -247,7 +244,7 @@ describe("fetchKimiQuota", () => {
 
 	it("keeps an empty booster wallet (inactive, no amount) out of the snapshot", async () => {
 		const usages = {
-			usage: { limit: "100", remaining: "100" },
+			limits: [{ window: { duration: 300 }, detail: { limit: "100", used: "0" } }],
 			booster_wallet: {
 				// Real shape of an inactive wallet: metadata only, no amounts.
 				balance: { feature: "FEATURE_OMNI", type: "BOOSTER", unit: "UNIT_CURRENCY" },

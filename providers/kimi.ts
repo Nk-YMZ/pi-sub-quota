@@ -1,9 +1,11 @@
 /**
- * Kimi coding plans: `GET <base>/usages` returns the weekly request quota
- * (top-level `usage`) plus shorter windows in `limits[]`, such as the 5-hour
- * rate limit. `GET <base>/me` reports the account's membership tier
- * (`user_level_name`); the legacy limit→tier map only backs it up when that
- * endpoint is unavailable (e.g. API-key auth without account scope).
+ * Kimi coding plans: `GET <base>/usages` returns the rolling 5-hour rate
+ * window — count-based in `limits[]`, or as a used ratio in `usages.limit_5h`
+ * — plus the 30-day monthly pool (`usages.limit_month_total`) on plans that
+ * report one. Kimi has removed its weekly quota limit, so a `limit_7d` pool
+ * the response still carries reads zero and is ignored. `GET <base>/me`
+ * reports the account's membership tier (`user_level_name`) — the only
+ * source of the tier now that the weekly request count is gone.
  * Works with an API key or the OAuth access token pi stores for kimi-coding;
  * `opts.baseUrl` overrides the regional endpoint (api.kimi.com vs api.kimi.ai)
  * for custom providers. Endpoint details follow CodexBar's documented API.
@@ -14,8 +16,6 @@ import type { FetchOptions, QuotaBalance, QuotaProvider, QuotaSnapshot, QuotaWin
 
 const KIMI_USAGE_URL = "https://api.kimi.com/coding/v1/usages";
 const KIMI_ME_URL = "https://api.kimi.com/coding/v1/me";
-/** Legacy membership tiers keyed by weekly request limit (per CodexBar docs); newer plans report other limits, so `/me` is the source of truth. */
-const KIMI_TIERS: Record<string, string> = { "1024": "andante", "2048": "moderato", "7168": "allegretto" };
 const KIMI_PROVIDER_IDS = new Set(["kimi-coding", "kimi"]);
 
 /** One Kimi usage pool: string-encoded counts and an ISO reset timestamp. */
@@ -26,9 +26,8 @@ interface KimiUsagePool {
 	resetTime?: string;
 }
 interface KimiUsagesResponse {
-	usage?: KimiUsagePool;
 	limits?: { window?: { duration?: number; timeUnit?: string }; detail?: KimiUsagePool }[];
-	/** Ratio-based pools: fraction used + ISO reset, repeating 5h/7d and adding the monthly quota. */
+	/** Ratio-based pools: fraction used + ISO reset — the rolling 5h window and the monthly quota. */
 	usages?: KimiRatioPools;
 	/** Pay-as-you-go overage wallet; absent until the account activates it. */
 	booster_wallet?: KimiBoosterWallet;
@@ -40,7 +39,6 @@ interface KimiRatioPool {
 }
 interface KimiRatioPools {
 	limit_5h?: KimiRatioPool;
-	limit_7d?: KimiRatioPool;
 	/** The plan's 30-day quota; `limit_month_code` (the coding share of it) is a breakdown detail, not a window. */
 	limit_month_total?: KimiRatioPool;
 }
@@ -99,7 +97,6 @@ function kimiWindowLabel(minutes: number): string {
  */
 const KIMI_RATIO_POOLS: { key: keyof KimiRatioPools; minutes: number }[] = [
 	{ key: "limit_5h", minutes: 300 },
-	{ key: "limit_7d", minutes: 10_080 },
 	{ key: "limit_month_total", minutes: 43_200 },
 ];
 
@@ -176,7 +173,7 @@ function kimiBoosterBalance(wallet: KimiBoosterWallet | undefined): QuotaBalance
 	};
 }
 
-/** Fetch Kimi coding-plan usage: weekly quota plus rate-limit windows. */
+/** Fetch Kimi coding-plan usage: the rolling rate-limit window plus the monthly pool. */
 export async function fetchKimiQuota(apiKey: string, opts: FetchOptions = {}): Promise<QuotaSnapshot> {
 	const url = kimiUrl(opts.baseUrl, "/usages", KIMI_USAGE_URL);
 	// The account call runs alongside the usage call; failing it (auth without
@@ -194,32 +191,29 @@ export async function fetchKimiQuota(apiKey: string, opts: FetchOptions = {}): P
 		durationMs,
 	});
 	const windows: QuotaWindow[] = [];
-	const weekly = body?.usage;
-	const weeklyLimit = Number(weekly?.limit);
-	if (Number.isFinite(weeklyLimit) && weeklyLimit > 0) windows.push(toWindow(weekly ?? {}, "7d", 7 * 24 * 3_600_000));
 	for (const entry of Array.isArray(body?.limits) ? body.limits : []) {
 		const minutes = kimiDurationMinutes(entry?.window);
 		if (minutes === undefined || !entry?.detail) continue;
 		windows.push(toWindow(entry.detail, kimiWindowLabel(minutes), minutes * 60_000));
 	}
 	// Ratio pools only fill durations the count-based windows did not cover:
-	// 5h/7d repeat there with exact counts, so in practice this adds the
-	// monthly quota on plans that have one.
+	// the 5h pool repeats there with exact counts, so in practice this adds
+	// the monthly quota on plans that have one.
 	for (const { key, minutes } of KIMI_RATIO_POOLS) {
 		if (windows.some((window) => window.durationMs === minutes * 60_000)) continue;
 		const window = kimiRatioWindow(body?.usages?.[key], minutes);
 		if (window) windows.push(window);
 	}
 	if (windows.length === 0) throw new Error("Kimi usage response had no usage windows");
-	// Shortest window first: the 5-hour rate limit always reads before the weekly
-	// quota, even when the weekly reset happens to come sooner.
+	// Shortest window first: the 5-hour rate limit always reads before the monthly
+	// pool, even when the monthly reset happens to come sooner.
 	windows.sort((a, b) => (a.durationMs ?? Number.MAX_SAFE_INTEGER) - (b.durationMs ?? Number.MAX_SAFE_INTEGER));
 	const booster = kimiBoosterBalance(body?.booster_wallet);
 	return {
 		kind: "kimi",
 		fetchedAt: (opts.now ?? Date.now)(),
 		items: booster ? [...windows, booster] : windows,
-		planLevel: (await meBody) ?? KIMI_TIERS[String(weeklyLimit)],
+		planLevel: await meBody,
 	};
 }
 
