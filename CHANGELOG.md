@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- V3 plans report their 5h and 7d windows as `CREDIT_LIMIT` entries; both
+  `CREDIT_LIMIT` and legacy `TOKENS_LIMIT` entries now map to token windows,
+  so these plans show their quota instead of falling back to the built-in
+  footer.
+
 ### Removed
 
 - Kimi's weekly (7d) window: Kimi removed the weekly quota limit from its

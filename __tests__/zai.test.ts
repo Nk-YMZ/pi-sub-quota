@@ -73,6 +73,41 @@ describe("fetchZaiQuota", () => {
 		]);
 	});
 
+	it("maps CREDIT_LIMIT windows used by V3 plans", async () => {
+		const fetchImpl = async () =>
+			jsonResponse({
+				data: {
+					limits: [
+						{ type: "CREDIT_LIMIT", unit: 6, number: 1, percentage: 30, nextResetTime: 1_700_800_000_000 },
+						{ type: "CREDIT_LIMIT", unit: 3, number: 5, percentage: 12, nextResetTime: 1_700_020_000_000 },
+					],
+					level: "pro",
+				},
+			});
+		const snapshot = await fetchZaiQuota("key", { fetchImpl, now });
+		assert.equal(snapshot.planLevel, "pro");
+		assert.deepEqual(snapshot.items, [
+			{
+				type: "window",
+				resource: "tokens",
+				label: "5h",
+				usedPercent: 12,
+				resetAt: 1_700_020_000_000,
+				durationMs: 5 * 3_600_000,
+				tools: undefined,
+			},
+			{
+				type: "window",
+				resource: "tokens",
+				label: "7d",
+				usedPercent: 30,
+				resetAt: 1_700_800_000_000,
+				durationMs: 7 * 24 * 3_600_000,
+				tools: undefined,
+			},
+		]);
+	});
+
 	it("labels unknown units defensively and drops missing reset times", async () => {
 		const fetchImpl = async () => jsonResponse({ data: { limits: [{ type: "TOKENS_LIMIT", unit: 9, percentage: 10 }] } });
 		const snapshot = await fetchZaiQuota("key", { fetchImpl, now });

@@ -97,8 +97,7 @@ describe("fetchKimiQuota", () => {
 	});
 
 	it("treats malformed counts as zero usage and throws when no windows exist", async () => {
-		const bogus = async () =>
-			jsonResponse({ limits: [{ window: { duration: 300 }, detail: {} }] });
+		const bogus = async () => jsonResponse({ limits: [{ window: { duration: 300 }, detail: {} }] });
 		const snapshot = await fetchKimiQuota("key", { fetchImpl: bogus, now: () => 1 });
 		assert.deepEqual(snapshot.items, [
 			{ type: "window", resource: "tokens", label: "5h", usedPercent: 0, resetAt: undefined, durationMs: 5 * 3_600_000 },

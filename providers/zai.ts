@@ -40,9 +40,10 @@ interface ZaiResponse {
 }
 
 /**
- * Fetch ZAI / GLM coding-plan quota. TOKENS_LIMIT (old plans) and CREDIT_LIMIT
- * windows (5h / 7d); TIME_LIMIT entries are the MCP/tool-call quota, a
- * separate resource with its own cycle, and carry the per-tool breakdown.
+ * Fetch ZAI / GLM coding-plan quota. Legacy TOKENS_LIMIT entries and
+ * CREDIT_LIMIT entries (V3 plans) both become the token windows (5h / 7d);
+ * TIME_LIMIT entries are the MCP/tool-call quota, a separate resource with its
+ * own cycle, and carry the per-tool breakdown.
  */
 export async function fetchZaiQuota(apiKey: string, opts: FetchOptions = {}): Promise<QuotaSnapshot> {
 	const body = (await fetchJson(ZAI_QUOTA_URL, apiKey, opts)) as ZaiResponse;
