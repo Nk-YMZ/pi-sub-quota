@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-26
+
 ### Fixed
 
 - V3 plans report their 5h and 7d windows as `CREDIT_LIMIT` entries; both
