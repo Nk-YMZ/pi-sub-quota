@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- No more "This extension ctx is stale after session replacement or reload"
+  error on `/new` and `/resume` when pi-subagents is loaded before this
+  extension: its `session_start` runs first and emits
+  `subagent:jobs-changed` on the shared event bus, which reached this
+  extension's refresh before its own `session_start` had supplied the new
+  context. `session_shutdown` now forgets the context, so the refresh
+  finds none instead of a dead one.
+
 ## [0.2.6] - 2026-12-26
 
 ### Fixed

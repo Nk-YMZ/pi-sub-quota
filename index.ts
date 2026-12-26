@@ -944,10 +944,15 @@ export default function (pi: ExtensionAPI): void {
 	pi.on("session_shutdown", () => {
 		// The runtime is about to be torn down (quit, /reload, session
 		// replacement): stop both timers so a reused module instance never
-		// accumulates live ones and never touches a dead context afterwards.
+		// accumulates live ones, and forget the context. It goes stale right
+		// after this event, and until the next session_start the shared event
+		// bus can still reach onAgentActivity — an extension loaded earlier
+		// runs its own session_start first and may emit there — which must
+		// find no context rather than a dead one.
 		stopTimers();
 		pendingActivityAt = undefined;
 		uninstallFooter();
+		activeCtx = undefined;
 	});
 
 	pi.registerCommand("quota", {

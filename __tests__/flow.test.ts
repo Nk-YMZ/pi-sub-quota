@@ -491,6 +491,26 @@ describe("extension flow", () => {
 		assert.equal(pi.state.footerFactory, undefined, "shutdown must restore the built-in footer");
 	});
 
+	it("rides out a shared-bus event between shutdown and the next session start", async () => {
+		const pi = await boot("inline", zaiSnapshot(13, 77, Date.now()));
+		await waitFor(() => pi.state.footerFactory !== undefined);
+		// After session_shutdown pi invalidates the ctx: reading any property
+		// of it throws. An extension loaded earlier than this one (pi-subagents)
+		// runs its own session_start first and emits subagent:jobs-changed
+		// there, which reaches onAgentActivity before this extension's
+		// session_start has supplied the new ctx.
+		const staleCtx = pi.ctx;
+		Object.defineProperty(staleCtx, "mode", {
+			get() {
+				throw new Error("This extension ctx is stale after session replacement or reload.");
+			},
+		});
+		const shutdown = pi.state.listeners.get("session_shutdown");
+		assert.ok(shutdown, "session_shutdown listener registered");
+		await shutdown({}, staleCtx);
+		assert.doesNotThrow(() => pi.api.events.emit("subagent:jobs-changed", { version: 1 }));
+	});
+
 	it("does not install the footer for a snapshot without items", async () => {
 		const empty = zaiSnapshot(13, 77, Date.now());
 		empty.items = [];
